@@ -10,7 +10,8 @@ struct PDFObjectComparison {
     /// objects (bookmarks) can be of any length.
     private var pending: [(CGPDFObjectRef?, CGPDFObjectRef?)] = []
     /// What the first document has led to already; its references form cycles.
-    private var seen: Set<OpaquePointer> = []
+    /// Arrays, dictionaries and streams, which are different types in Swift.
+    private var seen: Set<AnyHashable> = []
 
     /// A copy decodes and deflates a stream's data again, which these describe.
     private static let encoding: Set<String> = ["Length", "Filter", "DecodeParms", "DL"]
