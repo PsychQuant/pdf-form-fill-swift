@@ -136,6 +136,7 @@ public struct OverlayCompiler: Sendable {
                 throw FormFillError.compilationTimedOut(seconds: timeout)
             }
             guard process.terminationStatus == 0 else {
+                if let font = Self.missingFont(in: log) { throw FormFillError.fontNotFound(font) }
                 throw FormFillError.compilationFailed(logTail: Self.tail(of: log))
             }
         }
@@ -186,6 +187,30 @@ public struct OverlayCompiler: Sendable {
             }
         }
         return (missing, stray)
+    }
+
+    /// The font whose absence stopped the engine, from its log, or nil when it
+    /// stopped for another reason. The error is one of
+    ///
+    ///     ! Package fontspec Error: The font "X" cannot be found
+    ///     ! Font \name="X" at 10.0pt not loadable: … installed font not found.
+    ///
+    /// fontspec breaks a long message between words, starting each further
+    /// line with "(fontspec)"; the engine breaks its own at a fixed length.
+    static func missingFont(in log: URL) -> String? {
+        guard let data = try? Data(contentsOf: log) else { return nil }
+        let text = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\n\\(fontspec\\) +", with: " ", options: .regularExpression)
+        // The run halts at its first error, so only that one counts.
+        guard let start = text.range(of: "(^|\n)! ", options: .regularExpression) else { return nil }
+        let error = text[start.upperBound...]
+        for pattern in ["^Package fontspec Error: +The font \"[^\"]+\" cannot be\\s+found",
+                        "^Font [^\"\n]*=\"[^\"]+\"[^!]{0,80}?not\\s+loadable"] {
+            guard let match = error.range(of: pattern, options: .regularExpression) else { continue }
+            let name = error[match].split(separator: "\"", omittingEmptySubsequences: false)[1]
+            return name.replacingOccurrences(of: "\n", with: "")
+        }
+        return nil
     }
 
     /// Stops the engine and the processes it started (xdvipdfmx and the

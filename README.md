@@ -161,8 +161,10 @@ render, which the threshold-free checks would rightly report.
 
 - macOS 14 or later.
 - A TeX engine for compiling overlays (default `xelatex`, looked up on PATH
-  and in `/Library/TeX/texbin`). The skeleton uses `xeCJK` with `PingFang TC`;
-  change `\setCJKmainfont` to any installed font.
+  and in `/Library/TeX/texbin`). The skeleton uses `xeCJK` with `PingFang TC`,
+  or `Heiti TC` on a Mac that has not downloaded PingFang; its comment shows how
+  to name another installed font. A font that is not installed is reported by
+  name (`FormFillError.fontNotFound`).
 
 ## Compiling overlays
 

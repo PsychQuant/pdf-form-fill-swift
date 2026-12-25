@@ -166,7 +166,7 @@ struct Round6FixTests {
         \\usepackage{tikz}
         \\usetikzlibrary{calc}
         \\usepackage{xeCJK}
-        \\setCJKmainfont{PingFang TC}
+        \\setCJKmainfont{Heiti TC}
         \\pagestyle{empty}
         \\newcommand{\\BlankForm}{blank.pdf}
         \\newcommand{\\at}[3]{\\node[anchor=base west,inner sep=0pt,font=\\fontsize{#3}{#3}\\selectfont] at ($(current page.north west)+(#1 bp,-#2 bp)$)}

@@ -12,6 +12,8 @@ public enum FormFillError: Error, Equatable, CustomStringConvertible {
     /// The last lines of the engine's log; the log itself is deleted with the
     /// temporary directory, since it can contain the typed text.
     case compilationFailed(logTail: String)
+    /// The .tex asks for a font that is not installed, by the name it gives.
+    case fontNotFound(String)
     case compilationTimedOut(seconds: Double)
     case invalidTimeout(Double)
     case overlayWrongSize(width: Double, height: Double, expectedWidth: Double, expectedHeight: Double)
@@ -57,6 +59,10 @@ public enum FormFillError: Error, Equatable, CustomStringConvertible {
             return "TeX engine not found: \(engine)"
         case .compilationFailed(let logTail):
             return "overlay compilation failed; end of the log:\n\(logTail)"
+        case .fontNotFound(let name):
+            return "the overlay's font \"\(name)\" is not installed; install it (macOS downloads some fonts, "
+                + "such as PingFang TC, only on request, in Font Book), or name an installed font in the .tex "
+                + "(\\setCJKmainfont for Chinese text, \\setmainfont for Latin text)"
         case .compilationTimedOut(let seconds):
             return String(format: "overlay compilation did not finish within %g seconds and was stopped", seconds)
         case .invalidTimeout(let seconds):

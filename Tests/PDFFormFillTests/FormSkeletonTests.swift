@@ -61,6 +61,7 @@ struct FormSkeletonTests {
         #expect(skeleton.contains("\\textasciitilde{}"))
         #expect(skeleton.contains("\\usepackage[a4paper,margin=0pt]{geometry}"))
         #expect(skeleton.contains("\\newcommand{\\at}[3]"))
+        #expect(skeleton.contains("\n\\IfFontExistsTF{PingFang TC}{\\setCJKmainfont{PingFang TC}}{\\setCJKmainfont{Heiti TC}}\n"))
     }
 
     @Test("the same form always gives the same skeleton")

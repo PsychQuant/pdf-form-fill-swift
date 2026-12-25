@@ -1,5 +1,5 @@
 # swift test on macOS: the package needs PDFKit and CoreGraphics.
-# Same runner and layout as PsychQuant/macdoc's tests.yml.
+# Same layout as PsychQuant/macdoc's tests.yml.
 name: Tests
 
 on:
@@ -17,8 +17,10 @@ concurrency:
 
 jobs:
   tests:
-    runs-on: macos-26
-    timeout-minutes: 30
+    # The Intel machine: Apple silicon ones queue for hours or are never assigned,
+    # and nothing here needs one.
+    runs-on: macos-26-intel
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       # The tests that compile an overlay skip themselves when xelatex is missing.
