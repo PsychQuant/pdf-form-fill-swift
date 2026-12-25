@@ -28,7 +28,11 @@ jobs:
         run: |
           brew install --cask basictex
           echo /Library/TeX/texbin >> "$GITHUB_PATH"
-          /Library/TeX/texbin/kpsewhich tikz.sty geometry.sty hyperref.sty xeCJK.sty || sudo /Library/TeX/texbin/tlmgr install xecjk
+          export PATH=/Library/TeX/texbin:$PATH
+          # tlmgr installs nothing while a newer tlmgr is out.
+          sudo -H "$(command -v tlmgr)" update --self
+          sudo -H "$(command -v tlmgr)" install xecjk
+          kpsewhich tikz.sty geometry.sty hyperref.sty xeCJK.sty
       - run: swift --version
       # Limits on the steps, not only on the job: a job that runs out of time leaves no log.
       - name: Build
