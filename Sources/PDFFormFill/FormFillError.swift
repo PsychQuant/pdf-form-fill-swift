@@ -33,6 +33,8 @@ public enum FormFillError: Error, Equatable, CustomStringConvertible {
     /// Text in the overlay picture outside any node; the engine leaves it out.
     case textOutsideNodes([String])
     case blankFormMacroMissing(String)
+    /// The .tex defines \BlankForm more than once with different values.
+    case ambiguousBlankForm(path: String, values: [String])
     case blankFormNotFound(String)
     case unsafeBlankFormPath(String)
     case outputIsInput(path: String, role: String)
@@ -87,7 +89,8 @@ public enum FormFillError: Error, Equatable, CustomStringConvertible {
                 + "page off its page, where no render shows it; check the field coordinates"
         case .overlayUnverifiable(let parts):
             return "\(parts) part\(parts == 1 ? "" : "s") of the overlay cannot be placed to check for drawing off "
-                + "the page (text in a font without width data, a form XObject that cannot be read to the end, "
+                + "the page (text in a Type3 font or a font without width data, a shading without a "
+                + "bounding box, a form XObject that cannot be read to the end, "
                 + "an unresolvable resource, unreadable operands, or a content stream that cannot be parsed); "
                 + "simplify the overlay"
         case .textOutsideNodes(let characters):
@@ -103,6 +106,9 @@ public enum FormFillError: Error, Equatable, CustomStringConvertible {
                 + "stamping copies only the page content, so they would be lost; remove them from the .tex"
         case .blankFormMacroMissing(let path):
             return "no \\newcommand{\\BlankForm}{…} (or \\def\\BlankForm{…}) in \(path)"
+        case let .ambiguousBlankForm(path, values):
+            return "\(path) defines \\BlankForm more than once, with different values (\(values.joined(separator: ", "))); "
+                + "keep one definition and comment out or delete the others (one inside \\iffalse … \\fi counts too)"
         case .blankFormNotFound(let path):
             return "blank form not found: \(path)"
         case .unsafeBlankFormPath(let path):

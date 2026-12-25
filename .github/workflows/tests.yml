@@ -1,0 +1,36 @@
+# swift test on macOS: the package needs PDFKit and CoreGraphics.
+# Same runner and layout as PsychQuant/macdoc's tests.yml.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      # The tests that compile an overlay skip themselves when xelatex is missing.
+      - name: Install xelatex (BasicTeX)
+        run: |
+          brew install --cask basictex
+          echo /Library/TeX/texbin >> "$GITHUB_PATH"
+          /Library/TeX/texbin/kpsewhich tikz.sty geometry.sty hyperref.sty xeCJK.sty || sudo /Library/TeX/texbin/tlmgr install xecjk
+      - run: swift --version
+      - name: Test
+        shell: bash
+        run: swift test 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Failed tests
+        if: failure()
+        run: grep -nE 'error:|✘|Fatal error|Test Case .* failed' "$RUNNER_TEMP/test.log" | tail -200

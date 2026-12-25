@@ -58,6 +58,7 @@ struct FormSkeletonTests {
         let first = try #require(placements.first { $0.hasSuffix("% 甲 (150.0, 300.0)") })
         #expect(first.contains("{300.0}"))
         #expect(skeleton.contains("\\newcommand{\\BlankForm}{blank.pdf}"))
+        #expect(skeleton.contains("\\textasciitilde{}"))
         #expect(skeleton.contains("\\usepackage[a4paper,margin=0pt]{geometry}"))
         #expect(skeleton.contains("\\newcommand{\\at}[3]"))
     }

@@ -29,11 +29,14 @@ public enum FormStamper {
     public static func stamp(original: URL, overlay: URL, pageMode: PageMode = .a4, output: URL) throws {
         let inputs = [(original, "blank form"), (overlay, "compiled overlay")]
         try refuseOverwriting(inputs: inputs, with: output)
+        // A page does not keep its document alive; both are held to the end.
         let (originalDocument, page) = try singleDocument(original, isOriginal: true)
+        defer { withExtendedLifetime(originalDocument) {} }
         let box = page.getBoxRect(.cropBox)
         let target = try targetSize(of: page, pageMode: pageMode)
 
         let (overlayDocument, overlayPage) = try singleDocument(overlay, isOriginal: false)
+        defer { withExtendedLifetime(overlayDocument) {} }
         let overlayRotation = ((Int(overlayPage.rotationAngle) % 360) + 360) % 360
         guard overlayRotation == 0 else { throw FormFillError.rotatedOverlay(degrees: overlayRotation) }
         // Stamping copies only page content, so annotations would be lost unseen.

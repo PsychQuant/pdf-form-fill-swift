@@ -8,7 +8,7 @@ import Testing
 struct Round10FixTests {
 
     static func output() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("r10-\(UUID().uuidString).pdf")
+        TestFiles.directory.appendingPathComponent("r10-\(UUID().uuidString).pdf")
     }
 
     @Test("an overlay with layers of its own is refused and nothing is written")
@@ -91,7 +91,7 @@ struct Round10FixTests {
     @Test("page mode a4 compares on one canvas, so a faithful output of a taller page passes",
           .enabled(if: xelatexAvailable, "xelatex not found"), arguments: [144.0, 200.0])
     func oneCanvasForA4(dpi: Double) throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("curves-\(UUID().uuidString).pdf")
+        let url = TestFiles.directory.appendingPathComponent("curves-\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
         let consumer = try #require(CGDataConsumer(url: url as CFURL))
         var media = CGRect(x: 0, y: 0, width: 596, height: 843)
@@ -141,7 +141,7 @@ struct Round10FixTests {
     @Test("strokes across the 1024th row at 144 dpi compare equal in page mode a4",
           .enabled(if: xelatexAvailable, "xelatex not found"))
     func strokesAcrossPowerOfTwoRow() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rows-\(UUID().uuidString).pdf")
+        let url = TestFiles.directory.appendingPathComponent("rows-\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
         let consumer = try #require(CGDataConsumer(url: url as CFURL))
         var media = CGRect(x: 0, y: 0, width: 596, height: 843)

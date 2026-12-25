@@ -82,6 +82,46 @@ struct FormFillerTests {
         }
     }
 
+    @Test("two \\BlankForm definitions with different values are refused", arguments: [
+        "\\newcommand{\\BlankForm}{b.pdf}", "\\renewcommand{\\BlankForm}{b.pdf}", "\\providecommand*\\BlankForm{b.pdf}",
+        "\\def\\BlankForm{b.pdf}", "\\iffalse \\newcommand{\\BlankForm}{b.pdf} \\fi",
+    ])
+    func ambiguousBlankForm(second: String) throws {
+        let tex = try Self.project(typed: "", blankFormLine: "\\newcommand{\\BlankForm}{blank.pdf}\n\(second)")
+        #expect(throws: FormFillError.ambiguousBlankForm(path: tex.path, values: ["blank.pdf", "b.pdf"])) {
+            try FormFiller.blankForm(for: tex)
+        }
+    }
+
+    @Test("a second \\BlankForm in a comment or with the same value changes nothing", arguments: [
+        "% \\newcommand{\\BlankForm}{b.pdf}", "x\\% % \\newcommand{\\BlankForm}{b.pdf}", "\\renewcommand{\\BlankForm}{ blank.pdf }",
+    ])
+    func harmlessSecondBlankForm(second: String) throws {
+        let tex = try Self.project(typed: "", blankFormLine: "\\newcommand{\\BlankForm}{blank.pdf}\n\(second)")
+        #expect(try FormFiller.blankForm(for: tex).lastPathComponent == "blank.pdf")
+    }
+
+    @Test("a \\BlankForm in a file with Windows line endings is read")
+    func windowsLineEndings() throws {
+        let tex = try Self.project(typed: "")
+        let source = "% a comment\r\n" + (try String(contentsOf: tex, encoding: .utf8)).replacingOccurrences(of: "\n", with: "\r\n")
+        try source.write(to: tex, atomically: true, encoding: .utf8)
+        #expect(try FormFiller.blankForm(for: tex).lastPathComponent == "blank.pdf")
+    }
+
+    @Test("a filled field whose placement line is still a comment is reported", .enabled(if: xelatexAvailable, "xelatex not found"))
+    func unusedField() throws {
+        let fields = "\\newcommand{\\BlankForm}{blank.pdf}\n\\newcommand{\\FieldA}{42}\n\\newcommand{\\FieldB}{}"
+        func fill(_ placement: String) throws -> FillResult {
+            let tex = try Self.project(typed: placement, blankFormLine: fields)
+            return try FormFiller.fill(tex: tex, output: tex.deletingPathExtension().appendingPathExtension("pdf"))
+        }
+        let commented = try fill("% \\at{123}{310}{12}{\\FieldA};\n% \\at{123}{330}{12}{\\FieldB};")
+        #expect(commented.passed)
+        #expect(commented.unusedFields == ["FieldA"])
+        #expect(try fill("\\at{123}{310}{12}{\\FieldA};").unusedFields == [])
+    }
+
     @Test("a \\BlankForm that does not exist is reported with the resolved path")
     func missingForm() throws {
         let tex = try Self.project(typed: "", blankFormLine: "\\newcommand{\\BlankForm}{nowhere/blank.pdf}")

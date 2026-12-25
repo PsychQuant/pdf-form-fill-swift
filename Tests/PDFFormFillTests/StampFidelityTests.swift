@@ -12,7 +12,7 @@ struct StampFidelityTests {
     /// A table form drawn by a CoreGraphics PDF context with 0.5 bp lines at
     /// fractional positions.
     static func tableForm(size: CGSize) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("table-\(UUID().uuidString).pdf")
+        let url = TestFiles.directory.appendingPathComponent("table-\(UUID().uuidString).pdf")
         let consumer = try #require(CGDataConsumer(url: url as CFURL))
         var media = CGRect(origin: .zero, size: size)
         let context = try #require(CGContext(consumer: consumer, mediaBox: &media, nil))

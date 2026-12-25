@@ -138,7 +138,7 @@ struct Round2FixTests {
     func cropBoxClip() throws {
         // A 595 × 841 bp crop box (near A4, smaller than A4) inside a larger media box,
         // with ink in the media box just right of the crop box.
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cropped-\(UUID().uuidString).pdf")
+        let url = TestFiles.directory.appendingPathComponent("cropped-\(UUID().uuidString).pdf")
         let consumer = try #require(CGDataConsumer(url: url as CFURL))
         var media = CGRect(x: 0, y: 0, width: 700, height: 900)
         let context = try #require(CGContext(consumer: consumer, mediaBox: &media, nil))

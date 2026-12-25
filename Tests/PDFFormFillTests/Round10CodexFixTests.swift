@@ -37,7 +37,7 @@ struct Round10CodexFixTests {
     func structuredRefusal(externalOriginal: Bool, expected: StampRefusal) throws {
         let original = try externalOriginal ? Self.externalStreamOriginal() : SyntheticPDF.make(size: SyntheticPDF.a4, [])
         let overlay = try externalOriginal ? SyntheticPDF.make(size: SyntheticPDF.a4, []) : Self.layeredOverlay()
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("r10c-\(UUID().uuidString).pdf")
+        let output = TestFiles.directory.appendingPathComponent("r10c-\(UUID().uuidString).pdf")
         defer { for url in [original, overlay, output] { try? FileManager.default.removeItem(at: url) } }
         #expect(throws: FormFillError.unstampable(expected)) {
             try FormStamper.stamp(original: original, overlay: overlay, pageMode: .original, output: output)

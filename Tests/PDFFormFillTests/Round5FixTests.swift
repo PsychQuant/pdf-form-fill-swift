@@ -44,7 +44,7 @@ struct Round5FixTests {
         pdf += "xref\n0 \(objects.count + 1)\n0000000000 65535 f \n"
         for offset in offsets { pdf += String(format: "%010d 00000 n \n", offset) }
         pdf += "trailer\n<< /Size \(objects.count + 1) /Root 1 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("hand-\(UUID().uuidString).pdf")
+        let url = TestFiles.directory.appendingPathComponent("hand-\(UUID().uuidString).pdf")
         try Data(pdf.utf8).write(to: url)
         return url
     }

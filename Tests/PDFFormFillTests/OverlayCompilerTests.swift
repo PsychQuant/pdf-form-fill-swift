@@ -11,7 +11,7 @@ let xelatexAvailable = OverlayCompiler.locate("xelatex") != nil
 struct OverlayCompilerTests {
 
     static func workspace() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("overlay-src-\(UUID().uuidString)", isDirectory: true)
+        let dir = TestFiles.directory.appendingPathComponent("overlay-src-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
