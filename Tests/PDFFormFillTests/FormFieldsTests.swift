@@ -64,6 +64,32 @@ struct FormFieldsTests {
         return count
     }
 
+    /// The appearance streams in `url`, drawn where their widgets are, as a page
+    /// of its own. PDFKit does not show them: it draws the text of a field
+    /// itself, leaving out a widget's turn and picking its own automatic size.
+    static func appearances(_ url: URL) throws -> URL {
+        let tree = try FormFieldTree(url: url)
+        var writer = PDFObjectWriter()
+        let catalog = writer.reserve(), pages = writer.reserve(), page = writer.reserve()
+        var content = "", forms: [(String, Data)] = []
+        for widget in tree.nodes.flatMap(\.widgets) {
+            guard let normal = widget.dictionary.dictionary("AP")?.object("N"), CGPDFObjectGetType(normal) == .stream else { continue }
+            content += "q 1 0 0 1 \(widget.frame.minX) \(widget.frame.minY) cm /A\(forms.count) Do Q\n"
+            forms.append(("A\(forms.count)", try writer.value(normal)))
+        }
+        let contents = try writer.stream(entries: [], data: Data(content.utf8))
+        try writer.set(page, PDFObjectWriter.dictionaryBody([
+            ("Type", Data("/Page".utf8)), ("Parent", PDFObjectWriter.reference(pages)),
+            ("MediaBox", Data("[0 0 400 400]".utf8)), ("Contents", PDFObjectWriter.reference(contents)),
+            ("Resources", PDFObjectWriter.dictionaryBody([("XObject", PDFObjectWriter.dictionaryBody(forms))])),
+        ]))
+        try writer.set(pages, Data("<< /Type /Pages /Kids [\(page) 0 R] /Count 1 >>".utf8))
+        try writer.set(catalog, Data("<< /Type /Catalog /Pages \(pages) 0 R >>".utf8))
+        let drawn = output()
+        try withExtendedLifetime(tree) { try writer.data(root: catalog) }.write(to: drawn)
+        return drawn
+    }
+
     @Test("lists every field with its full name, kind, value, options and place")
     func lists() throws {
         let fields = try FormFields.list(in: Self.form())
@@ -107,6 +133,11 @@ struct FormFieldsTests {
                      CGRect(x: 140, y: 250, width: 20, height: 20), CGRect(x: 100, y: 220, width: 20, height: 20),
                      CGRect(x: 100, y: 190, width: 100, height: 20), CGRect(x: 100, y: 120, width: 100, height: 60)] {
             #expect(try Self.ink(output, in: rect) > 20, "\(rect)")
+        }
+        let drawn = try Self.appearances(output)
+        for rect in [CGRect(x: 100, y: 340, width: 200, height: 20), CGRect(x: 100, y: 280, width: 200, height: 50),
+                     CGRect(x: 100, y: 190, width: 100, height: 20), CGRect(x: 100, y: 120, width: 100, height: 60)] {
+            #expect(try Self.ink(drawn, in: rect) > 20, "\(rect)")
         }
         #expect(try Self.ink(output, in: CGRect(x: 100, y: 250, width: 20, height: 20)) == 0)
     }
@@ -161,10 +192,12 @@ struct FormFieldsTests {
         }
         let output = Self.output()
         try FormFields.fill(["a": ["HHH"]], in: form("", "/DA (/Helv 9 Tf 0 g) /Q 2"), output: output)
+        let drawn = try Self.appearances(output)
         let own = CGRect(x: 100, y: 300, width: 200, height: 60), other = CGRect(x: 100, y: 200, width: 200, height: 60)
-        #expect(try Self.ink(output, in: own) * 4 < Self.ink(output, in: other))
-        #expect(try Self.ink(output, in: CGRect(x: 100, y: 300, width: 150, height: 60)) == 0)
-        #expect(try Self.ink(output, in: own) > 20)
+        let small = try Self.ink(drawn, in: own), large = try Self.ink(drawn, in: other)
+        #expect(small * 4 < large, "\(small), \(large)")
+        #expect(try Self.ink(drawn, in: CGRect(x: 100, y: 300, width: 150, height: 60)) == 0)
+        #expect(try Self.ink(drawn, in: own) > 20)
     }
 
     @Test("a value that means two options is refused")
@@ -229,8 +262,9 @@ struct FormFieldsTests {
         let result = try FormFields.fill(["person.name": ["A"]], in: form, output: output)
         #expect(result.clippedFields.isEmpty)
         // Turned by 180 degrees, the first cell is at the right.
-        #expect(try Self.ink(output, in: CGRect(x: 286, y: 343, width: 10, height: 14)) > 5)
-        #expect(try Self.ink(output, in: CGRect(x: 104, y: 343, width: 170, height: 14)) == 0)
+        let drawn = try Self.appearances(output)
+        #expect(try Self.ink(drawn, in: CGRect(x: 286, y: 343, width: 10, height: 14)) > 5)
+        #expect(try Self.ink(drawn, in: CGRect(x: 104, y: 343, width: 170, height: 14)) == 0)
     }
 
     @Test("values a field does not take are refused, and nothing is written")
