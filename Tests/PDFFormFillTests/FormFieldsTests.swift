@@ -65,8 +65,8 @@ struct FormFieldsTests {
     }
 
     /// The appearance streams in `url`, drawn where their widgets are, as a page
-    /// of its own. PDFKit does not show them: it draws the text of a field
-    /// itself, leaving out a widget's turn and picking its own automatic size.
+    /// of its own. PDFKit's render of a text field differs from them: it leaves
+    /// out a widget's turn and shows another automatic size.
     static func appearances(_ url: URL) throws -> URL {
         let tree = try FormFieldTree(url: url)
         var writer = PDFObjectWriter()

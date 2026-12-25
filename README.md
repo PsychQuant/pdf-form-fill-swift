@@ -100,9 +100,9 @@ read-only, password, file or signature field or a push button, a character no
 installed font has, an XFA form, an encrypted PDF and a signed one. Text that does
 not fit its box is stored in full and reported in `clippedFields`.
 
-PDFKit, and so Preview, does not show the appearance of a text field: it draws the
-stored value itself, without a turn the form sets, and in a size of its own when the
-form leaves the size open. Other readers may show the same field differently.
+In our macOS tests PDFKit drew text fields differently from the appearance stored in
+the file: without the turn the form sets, and in another size when the form leaves the
+size open. Other readers may show the same field differently; Preview was not checked.
 
 The form's scripts are not run: totals are not recalculated and values are not
 reformatted. Rich-text formatting of a filled field is dropped.
