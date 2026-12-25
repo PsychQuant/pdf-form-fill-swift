@@ -189,6 +189,10 @@ struct FormFieldsTests {
         #expect(throws: FormFieldError.signed(signed.path)) {
             try FormFields.fill(["a": ["x"]], in: signed, output: Self.output())
         }
+        let permitted = try Self.form(catalog: "/Perms << /UR3 << /Type /Sig /Contents <00> >> >>")
+        #expect(throws: FormFieldError.signed(permitted.path)) {
+            try FormFields.fill(["agree": ["Yes"]], in: permitted, output: Self.output())
+        }
         let plain = try SyntheticPDF.make(size: SyntheticPDF.a4, [])
         #expect(throws: FormFieldError.noFields(plain.path)) { try FormFields.list(in: plain) }
     }

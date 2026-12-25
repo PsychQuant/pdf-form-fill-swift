@@ -6,7 +6,8 @@ final class FormFieldTree {
     let document: CGPDFDocument
     let acroForm: CGPDFDictionaryRef
     private(set) var nodes: [FormFieldNode] = []
-    /// Whether a signature field holds a signature.
+    /// Whether a signature field holds a signature, or the document carries
+    /// signed permissions.
     private(set) var isSigned = false
 
     /// 1-based page numbers by annotation dictionary.
@@ -34,6 +35,7 @@ final class FormFieldTree {
             collect(field, name: nil, inherited: FormFieldNode.Inherited(form: form))
         }
         guard !nodes.isEmpty else { throw FormFieldError.noFields(path) }
+        if document.catalog?.object("Perms") != nil { isSigned = true }
     }
 
     /// Adds the fields at and below `dictionary`. A child with a name of its

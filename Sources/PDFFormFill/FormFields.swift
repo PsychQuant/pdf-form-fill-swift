@@ -55,10 +55,10 @@ public enum FormFields {
                 if try set(value, node, tree, &writer, &appearances) { clipped.append(node.field.name) }
             }
             data = try copy(tree, &writer)
+            try check(data, against: tree, expected: expected)
         } catch let refusal as StampRefusal {
             throw FormFillError.unstampable(refusal)
         }
-        try check(data, against: tree, expected: expected)
         try FormStamper.write(data, to: output, inputs: inputs)
         return Result(clippedFields: clipped)
     }
