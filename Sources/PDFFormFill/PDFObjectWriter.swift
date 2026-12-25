@@ -22,8 +22,22 @@ struct PDFObjectWriter {
     /// The byte budget for this copy (`maxBytes` unless a test lowers it).
     let budget: Int
 
-    init(budget: Int = PDFObjectWriter.maxBytes) {
+    /// Entries that replace, add or (nil) remove those of a dictionary read
+    /// from the source. Set before that dictionary is written.
+    var overrides: [CGPDFDictionaryRef: [String: Data?]] = [:]
+    /// Copies the source's whole object graph: /Parent is kept, and an object
+    /// found inside another is queued for `finish()` instead of being written
+    /// at once, so a long chain (outline items) does not count as nesting.
+    private let wholeDocument: Bool
+    private enum Queued {
+        case dictionary(CGPDFDictionaryRef, Int)
+        case stream(CGPDFStreamRef, CGPDFDictionaryRef, Int)
+    }
+    private var queue: [Queued] = []
+
+    init(budget: Int = PDFObjectWriter.maxBytes, wholeDocument: Bool = false) {
         self.budget = budget
+        self.wholeDocument = wholeDocument
     }
     static let maxDepth = 64
     /// Total bytes the copy may write: far beyond any form, and a stop for
@@ -153,13 +167,19 @@ struct PDFObjectWriter {
         }, nil)
         var out: [(String, Data)] = []
         var size = 0
+        let changes = overrides[dictionary] ?? [:]
         for (key, object) in objects.sorted(by: { $0.0.lexicographicallyPrecedes($1.0) }) {
             let text = String(decoding: key, as: UTF8.self)
-            guard !Self.skippedKeys.contains(text), !skipping.contains(text) else { continue }
+            guard wholeDocument || !Self.skippedKeys.contains(text), !skipping.contains(text), !changes.keys.contains(text) else {
+                continue
+            }
             let value = try value(object)
             size += key.count + value.count
             try checkBudget(adding: size)
             out.append((Self.nameKey(key), value))
+        }
+        for (key, change) in changes.sorted(by: { $0.key < $1.key }) {
+            if let change { out.append((key, change)) }
         }
         return out
     }
@@ -169,10 +189,28 @@ struct PDFObjectWriter {
         if let number = dictionaries[dictionary] { return number }
         let number = reserve()
         dictionaries[dictionary] = number
+        if wholeDocument {
+            queue.append(.dictionary(dictionary, number))
+        } else {
+            try write(dictionary, as: number)
+        }
+        return number
+    }
+
+    /// Writes everything a whole-document copy has found, and what that leads to.
+    mutating func finish() throws {
+        while let next = queue.popLast() {
+            switch next {
+            case let .dictionary(dictionary, number): try write(dictionary, as: number)
+            case let .stream(stream, dictionary, number): try write(stream, dictionary, as: number)
+            }
+        }
+    }
+
+    private mutating func write(_ dictionary: CGPDFDictionaryRef, as number: Int) throws {
         try descend()
         defer { depth -= 1 }
         try set(number, Self.dictionaryBody(try entries(of: dictionary)))
-        return number
     }
 
     /// The object number of a copy of `stream`: its decoded data deflated
@@ -184,6 +222,15 @@ struct PDFObjectWriter {
         guard !CGPDFDictionaryGetObject(dictionary, "F", &external) else { throw StampRefusal.externalStream }
         let number = reserve()
         streams[stream] = number
+        if wholeDocument {
+            queue.append(.stream(stream, dictionary, number))
+        } else {
+            try write(stream, dictionary, as: number)
+        }
+        return number
+    }
+
+    private mutating func write(_ stream: CGPDFStreamRef, _ dictionary: CGPDFDictionaryRef, as number: Int) throws {
         try descend()
         defer { depth -= 1 }
         var format = CGPDFDataFormat.raw
@@ -207,7 +254,6 @@ struct PDFObjectWriter {
             throw StampRefusal.unknownStreamFormat
         }
         try set(number, Self.streamBody(entries: entries, data: data))
-        return number
     }
 
     /// The /DecodeParms that belonged to a DCTDecode filter, if any.
@@ -244,8 +290,9 @@ struct PDFObjectWriter {
         }
     }
 
-    /// The finished file, with `root` as the catalog.
-    func data(root: Int) throws -> Data {
+    /// The finished file, with `root` as the catalog and `trailer` as further
+    /// entries of the trailer.
+    func data(root: Int, trailer: [(String, Data)] = []) throws -> Data {
         var out = Data("%PDF-1.7\n%\u{E2}\u{E3}\u{CF}\u{D3}\n".utf8)
         var offsets: [Int] = []
         for (index, body) in bodies.enumerated() {
@@ -258,8 +305,9 @@ struct PDFObjectWriter {
         let xref = out.count
         var table = "xref\n0 \(bodies.count + 1)\n0000000000 65535 f \n"
         for offset in offsets { table += String(format: "%010d 00000 n \n", offset) }
-        table += "trailer\n<< /Size \(bodies.count + 1) /Root \(root) 0 R >>\nstartxref\n\(xref)\n%%EOF\n"
-        out.append(Data(table.utf8))
+        out.append(Data((table + "trailer\n").utf8))
+        out.append(Self.dictionaryBody([("Size", Data(String(bodies.count + 1).utf8)), ("Root", Self.reference(root))] + trailer))
+        out.append(Data("\nstartxref\n\(xref)\n%%EOF\n".utf8))
         return out
     }
 
@@ -354,6 +402,11 @@ struct PDFObjectWriter {
 
     static func name(_ name: String) -> String {
         String(decoding: self.name(bytes: Array(name.utf8)), as: UTF8.self)
+    }
+
+    /// A text string: UTF-16 with a byte order mark, which every reader accepts.
+    static func textString(_ text: String) -> Data {
+        Data(("<FEFF" + text.utf16.map { String(format: "%04X", $0) }.joined() + ">").utf8)
     }
 
     static func hexString(_ string: CGPDFStringRef) -> Data {

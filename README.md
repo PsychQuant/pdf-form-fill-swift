@@ -2,6 +2,9 @@
 
 Fill a blank PDF form without touching it, and prove it.
 
+A form without fields is typed on through a TeX overlay, described first; one that
+brings its own fields is [filled by field name](#forms-with-their-own-fields).
+
 Only the typed text is typeset — in TeX, on a page of the output's size, with
 positions in bp measured from the page's top-left corner. The compiled overlay is stamped 1:1
 onto the original page at the PDF object level (no scaling, nothing redrawn), and
@@ -69,6 +72,36 @@ a line in its log:
 
 `# $ & _ { }` need a backslash too, and `^` and `\` are `\textasciicircum{}` and
 `\textbackslash{}`; typed bare, most of them stop the compile with an error.
+
+## Forms with their own fields
+
+A form that brings fields (an AcroForm) is filled by field name, without TeX:
+
+```swift
+for field in try FormFields.list(in: form) { print(field.name, field.kind, field.value, field.options) }
+let result = try FormFields.fill(["person.name": ["王小明"], "agree": ["Yes"]], in: form, output: filledPDF)
+print(result.clippedFields)
+```
+
+A value is a list of strings: one for most fields, several for a list that allows
+it, none to clear a list. Checkboxes, radio buttons, dropdowns and lists take an
+option's stored value or its label, and `Off` unticks a checkbox or radio button.
+
+Every object of the form is copied as described under [Page size](#page-size);
+only the named fields change. Each gets its value and an appearance drawn with the
+font, size, colour, alignment, border and background the form sets, and with a
+font of this Mac for characters that font lacks, embedded in the file. The result
+is read back before it is written: the named fields must hold the new values,
+every other field its old one, and every page its original content.
+
+Refused, with nothing written: a name the form does not have, a value the field
+does not take (not an option, too long, several lines in a field of one line), a
+read-only, password, file or signature field or a push button, a character no
+installed font has, an XFA form, an encrypted PDF and a signed one. Text that does
+not fit its box is stored in full and reported in `clippedFields`.
+
+The form's scripts are not run: totals are not recalculated and values are not
+reformatted. Rich-text formatting of a filled field is dropped.
 
 ## What is checked
 

@@ -1,0 +1,195 @@
+import CoreGraphics
+import Foundation
+import PDFKit
+import Testing
+@testable import PDFFormFill
+
+@Suite("fields of a PDF form")
+struct FormFieldsTests {
+    /// A form with one field of every kind. Object 4 is the page content, and
+    /// `name` sits in the group `person`, which carries its type and font.
+    static func form(catalog: String = "", form: String = "", name: String = "", extra: [String] = []) throws -> URL {
+        let mark = Round6FixTests.stream("/Type /XObject /Subtype /Form /BBox [0 0 20 20]", "4 4 12 12 re f")
+        let empty = Round6FixTests.stream("/Type /XObject /Subtype /Form /BBox [0 0 20 20]", "")
+        return try Round6FixTests.rawPDF([
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R 8 0 R 9 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R] "
+                + "/DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> \(form) >> \(catalog) >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Resources << /Font << /Helv 5 0 R >> >> "
+                + "/Annots [7 0 R 8 0 R 10 0 R 11 0 R 12 0 R 13 0 R 14 0 R 15 0 R 16 0 R 17 0 R] >>",
+            Round6FixTests.stream("", "BT /Helv 12 Tf 20 380 Td (Printed text) Tj ET 20 20 360 1 re f"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /T (person) /FT /Tx /DA (/Helv 11 Tf 0 0 1 rg) /Kids [7 0 R] >>",
+            "<< /T (name) /Parent 6 0 R /Type /Annot /Subtype /Widget /Rect [100 340 300 360] /P 3 0 R /V (old) /MaxLen 12 \(name) >>",
+            "<< /T (notes) /FT /Tx /Ff 4096 /Type /Annot /Subtype /Widget /Rect [100 280 300 330] /Q 1 >>",
+            "<< /T (size) /FT /Btn /Ff 49152 /V /Off /Kids [10 0 R 11 0 R] /Opt [(Small) (Large)] >>",
+            "<< /Parent 9 0 R /Type /Annot /Subtype /Widget /Rect [100 250 120 270] /AS /Off /AP << /N << /0 18 0 R /Off 19 0 R >> >> >>",
+            "<< /Parent 9 0 R /Type /Annot /Subtype /Widget /Rect [140 250 160 270] /AS /Off /AP << /N << /1 18 0 R /Off 19 0 R >> >> >>",
+            "<< /T (agree) /FT /Btn /Type /Annot /Subtype /Widget /Rect [100 220 120 240] /AS /Off /AP << /N << /Yes 18 0 R /Off 19 0 R >> >> >>",
+            "<< /T (city) /FT /Ch /Ff 131072 /Type /Annot /Subtype /Widget /Rect [100 190 200 210] /Opt [[(tp) (Taipei)] [(kh) (Kaohsiung)]] >>",
+            "<< /T (days) /FT /Ch /Ff 2097152 /Type /Annot /Subtype /Widget /Rect [100 120 200 180] /Opt [(Mon) (Tue) (Wed)] /I [0] /V (Mon) >>",
+            "<< /T (serial) /FT /Tx /Ff 1 /V (A-1) /Type /Annot /Subtype /Widget /Rect [220 190 300 210] >>",
+            "<< /T (send) /FT /Btn /Ff 65536 /Type /Annot /Subtype /Widget /Rect [220 150 300 170] >>",
+            "<< /T (signature) /FT /Sig /Type /Annot /Subtype /Widget /Rect [220 100 300 140] >>",
+            mark, empty,
+        ] + extra)
+    }
+
+    static func output() -> URL { TestFiles.directory.appendingPathComponent("fields-\(UUID().uuidString).pdf") }
+
+    static func field(_ name: String, in url: URL) throws -> FormField {
+        try #require(try FormFields.list(in: url).first { $0.name == name })
+    }
+
+    /// The number of dark pixels of page 1, drawn with its annotations, in `rect`.
+    static func ink(_ url: URL, in rect: CGRect) throws -> Int {
+        let page = try #require(PDFDocument(url: url)?.page(at: 0))
+        var pixels = [UInt8](repeating: 255, count: 400 * 400)
+        try pixels.withUnsafeMutableBytes { buffer in
+            let context = try #require(CGContext(
+                data: buffer.baseAddress, width: 400, height: 400, bitsPerComponent: 8, bytesPerRow: 400,
+                space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            page.draw(with: .mediaBox, to: context)
+        }
+        var count = 0
+        for y in Int(rect.minY)..<Int(rect.maxY) {
+            for x in Int(rect.minX)..<Int(rect.maxX) where pixels[(399 - y) * 400 + x] < 200 { count += 1 }
+        }
+        return count
+    }
+
+    @Test("lists every field with its full name, kind, value, options and place")
+    func lists() throws {
+        let fields = try FormFields.list(in: Self.form())
+        #expect(fields.map(\.name) == ["person.name", "notes", "size", "agree", "city", "days", "serial", "send", "signature"])
+        #expect(fields.map(\.kind) == [.text, .text, .radio, .checkbox, .dropdown, .list, .text, .button, .signature])
+        #expect(fields[0].value == ["old"])
+        #expect(fields[0].maximumLength == 12)
+        #expect(fields[0].places == [FormField.Place(page: 1, left: 100, top: 40, right: 300, bottom: 60)])
+        #expect(fields[1].isMultiline)
+        #expect(fields[2].value.isEmpty)
+        #expect(fields[2].places.count == 2)
+        #expect(fields[2].options == [FormField.Option(value: "0", label: "Small"), FormField.Option(value: "1", label: "Large")])
+        #expect(fields[3].options.map(\.value) == ["Yes"])
+        #expect(fields[4].options.map(\.label) == ["Taipei", "Kaohsiung"])
+        #expect(fields[5].value == ["Mon"])
+        #expect(fields[6].isReadOnly)
+    }
+
+    @Test("fills every kind of field, as another reader sees it")
+    func fills() throws {
+        let form = try Self.form(), output = Self.output()
+        let result = try FormFields.fill([
+            "person.name": ["王小明 (A)"], "notes": ["第一行\r\nsecond line"], "size": ["Large"], "agree": ["Yes"],
+            "city": ["Taipei"], "days": ["Tue", "Wed"],
+        ], in: form, output: output)
+        #expect(result.clippedFields.isEmpty)
+        #expect(try Self.field("person.name", in: output).value == ["王小明 (A)"])
+        #expect(try Self.field("notes", in: output).value == ["第一行\nsecond line"])
+        #expect(try Self.field("size", in: output).value == ["1"])
+        #expect(try Self.field("city", in: output).value == ["tp"])
+        #expect(try Self.field("days", in: output).value == ["Tue", "Wed"])
+        #expect(try Self.field("serial", in: output).value == ["A-1"])
+
+        let page = try #require(PDFDocument(url: output)?.page(at: 0))
+        #expect(page.annotations.count == 10)
+        #expect(page.annotations.first { $0.fieldName?.hasSuffix("name") == true }?.widgetStringValue == "王小明 (A)")
+        #expect(page.string?.contains("Printed text") == true)
+        // The text of each field is drawn, and so are the ticks, in the right place.
+        #expect(try Self.ink(form, in: CGRect(x: 100, y: 280, width: 200, height: 50)) == 0)
+        for rect in [CGRect(x: 100, y: 340, width: 200, height: 20), CGRect(x: 100, y: 280, width: 200, height: 50),
+                     CGRect(x: 140, y: 250, width: 20, height: 20), CGRect(x: 100, y: 220, width: 20, height: 20),
+                     CGRect(x: 100, y: 190, width: 100, height: 20), CGRect(x: 100, y: 120, width: 100, height: 60)] {
+            #expect(try Self.ink(output, in: rect) > 20, "\(rect)")
+        }
+        #expect(try Self.ink(output, in: CGRect(x: 100, y: 250, width: 20, height: 20)) == 0)
+    }
+
+    @Test("a filled form can be filled again, unticked and cleared")
+    func refills() throws {
+        let first = Self.output(), second = Self.output()
+        try FormFields.fill(["size": ["0"], "agree": ["Yes"], "days": ["Tue"], "person.name": ["x"]], in: Self.form(), output: first)
+        try FormFields.fill(["size": ["Off"], "agree": ["Off"], "days": [], "person.name": [""]], in: first, output: second)
+        for name in ["size", "agree", "days"] { #expect(try Self.field(name, in: second).value.isEmpty) }
+        #expect(try Self.field("person.name", in: second).value == [""])
+        #expect(try Self.ink(second, in: CGRect(x: 100, y: 220, width: 60, height: 50)) == 0)
+        #expect(try Self.ink(second, in: CGRect(x: 100, y: 340, width: 200, height: 20)) == 0)
+    }
+
+    @Test("everything else of the document is kept")
+    func keepsTheRest() throws {
+        let form = try Self.form(
+            catalog: "/Outlines 20 0 R /Lang (zh-TW)",
+            extra: ["<< /Type /Outlines /First 21 0 R /Last 21 0 R /Count 1 >>",
+                    "<< /Title (Part one) /Parent 20 0 R /Dest [3 0 R /Fit] >>"])
+        let output = Self.output()
+        try FormFields.fill(["agree": ["Yes"]], in: form, output: output)
+        let filled = try #require(PDFDocument(url: output))
+        #expect(filled.outlineRoot?.child(at: 0)?.label == "Part one")
+        #expect(filled.outlineRoot?.child(at: 0)?.destination?.page === filled.page(at: 0))
+        let before = try FormFields.list(in: form), after = try FormFields.list(in: output)
+        #expect(before.filter { $0.name != "agree" } == after.filter { $0.name != "agree" })
+    }
+
+    @Test("text wider than its box is stored in full and reported")
+    func clipped() throws {
+        let form = try Self.form(name: "/DA (/Helv 40 Tf 0 g)"), output = Self.output()
+        let result = try FormFields.fill(["person.name": ["WWWWWWWWWWWW"]], in: form, output: output)
+        #expect(result.clippedFields == ["person.name"])
+        #expect(try Self.field("person.name", in: output).value == ["WWWWWWWWWWWW"])
+    }
+
+    @Test("a comb field puts one character in each cell, on a turned widget too")
+    func comb() throws {
+        let form = try Self.form(name: "/Ff 16777216 /MK << /R 180 /BC [0] /BG [1 1 0.9] >>"), output = Self.output()
+        let result = try FormFields.fill(["person.name": ["A"]], in: form, output: output)
+        #expect(result.clippedFields.isEmpty)
+        // Turned by 180 degrees, the first cell is at the right.
+        #expect(try Self.ink(output, in: CGRect(x: 286, y: 343, width: 10, height: 14)) > 5)
+        #expect(try Self.ink(output, in: CGRect(x: 104, y: 343, width: 170, height: 14)) == 0)
+    }
+
+    @Test("values a field does not take are refused, and nothing is written")
+    func refusals() throws {
+        let form = try Self.form()
+        let city = try Self.field("city", in: form).options
+        let cases: [([String: [String]], FormFieldError)] = [
+            (["nome": ["x"]], .unknownField("nome")),
+            (["person": ["x"]], .unknownField("person")),
+            (["person.name": ["1234567890123"]], .tooLong(field: "person.name", length: 13, limit: 12)),
+            (["person.name": ["a\nb"]], .lineBreak(field: "person.name")),
+            (["person.name": ["a", "b"]], .valueCount(field: "person.name", given: 2)),
+            (["person.name": []], .valueCount(field: "person.name", given: 0)),
+            (["person.name": ["a\u{F0000}"]], .missingCharacters(field: "person.name", characters: ["\u{F0000}"])),
+            (["city": ["Tainan"]], .notAnOption(field: "city", value: "Tainan", options: city)),
+            (["serial": ["x"]], .readOnly(field: "serial")),
+            (["send": ["x"]], .notFillable(field: "send", kind: .button)),
+            (["signature": ["x"]], .notFillable(field: "signature", kind: .signature)),
+        ]
+        for (values, error) in cases {
+            let output = Self.output()
+            #expect(throws: error) { try FormFields.fill(values, in: form, output: output) }
+            #expect(!FileManager.default.fileExists(atPath: output.path))
+        }
+        #expect(throws: FormFillError.self) { try FormFields.fill(["agree": ["Yes"]], in: form, output: form) }
+    }
+
+    @Test("forms that cannot be filled safely are refused")
+    func refusedForms() throws {
+        let xfa = try Self.form(form: "/XFA (x)")
+        #expect(throws: FormFieldError.xfa(xfa.path)) { try FormFields.list(in: xfa) }
+        let signed = try Round6FixTests.rawPDF([
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R 5 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [4 0 R 5 0 R] >>",
+            "<< /T (a) /FT /Tx /Subtype /Widget /Rect [0 0 100 20] >>",
+            "<< /T (s) /FT /Sig /Subtype /Widget /Rect [0 40 100 60] /V << /Type /Sig /Contents <00> >> >>",
+        ])
+        #expect(try FormFields.list(in: signed).count == 2)
+        #expect(throws: FormFieldError.signed(signed.path)) {
+            try FormFields.fill(["a": ["x"]], in: signed, output: Self.output())
+        }
+        let plain = try SyntheticPDF.make(size: SyntheticPDF.a4, [])
+        #expect(throws: FormFieldError.noFields(plain.path)) { try FormFields.list(in: plain) }
+    }
+}
