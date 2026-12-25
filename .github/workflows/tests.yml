@@ -29,9 +29,21 @@ jobs:
           brew install --cask basictex
           echo /Library/TeX/texbin >> "$GITHUB_PATH"
           export PATH=/Library/TeX/texbin:$PATH
-          # tlmgr installs nothing while a newer tlmgr is out.
-          sudo -H "$(command -v tlmgr)" update --self
-          sudo -H "$(command -v tlmgr)" install xecjk
+          # tlmgr installs nothing while a newer tlmgr is out. mirror.ctan.org sends
+          # each run to some mirror, and one that is still copying an update fails
+          # the checksum, so go on to named mirrors before giving up.
+          installed=
+          for mirror in https://mirror.ctan.org \
+                        https://ctan.math.utah.edu/ctan/tex-archive \
+                        https://mirrors.mit.edu/CTAN; do
+            repository=$mirror/systems/texlive/tlnet
+            if sudo -H "$(command -v tlmgr)" --repository "$repository" update --self &&
+               sudo -H "$(command -v tlmgr)" --repository "$repository" install xecjk; then
+              installed=1
+              break
+            fi
+          done
+          test -n "$installed"
           kpsewhich tikz.sty geometry.sty hyperref.sty xeCJK.sty
       - run: swift --version
       # Limits on the steps, not only on the job: a job that runs out of time leaves no log.
