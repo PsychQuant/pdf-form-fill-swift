@@ -121,7 +121,8 @@ struct FormFieldsTests {
         let form = try Self.form(
             catalog: "/Outlines 20 0 R /Lang (zh-TW)",
             extra: ["<< /Type /Outlines /First 21 0 R /Last 21 0 R /Count 1 >>",
-                    "<< /Title (Part one) /Parent 20 0 R /Dest [3 0 R /Fit] >>"])
+                    // The last destination leads to a page that is not there.
+                    "<< /Title (Part one) /Parent 20 0 R /Dest [3 0 R /Fit] /Gone [99 0 R /Fit] >>"])
         let output = Self.output()
         try FormFields.fill(["agree": ["Yes"]], in: form, output: output)
         let filled = try #require(PDFDocument(url: output))
@@ -137,6 +138,83 @@ struct FormFieldsTests {
         let result = try FormFields.fill(["person.name": ["WWWWWWWWWWWW"]], in: form, output: output)
         #expect(result.clippedFields == ["person.name"])
         #expect(try Self.field("person.name", in: output).value == ["WWWWWWWWWWWW"])
+    }
+
+    @Test("a widget's own font, colour and alignment go before the field's")
+    func widgetStyle() throws {
+        // The two boxes are 60 high; at 9 points the letters fill a fraction of that.
+        func form(_ field: String, _ widget: String) throws -> URL {
+            try Round6FixTests.rawPDF([
+                "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] /DA (/Helv 0 Tf 0 g) >> >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [5 0 R 6 0 R] >>",
+                "<< /T (a) /FT /Tx /Kids [5 0 R 6 0 R] \(field) >>",
+                "<< /Parent 4 0 R /Type /Annot /Subtype /Widget /Rect [100 300 300 360] \(widget) >>",
+                "<< /Parent 4 0 R /Type /Annot /Subtype /Widget /Rect [100 200 300 260] >>",
+            ])
+        }
+        let output = Self.output()
+        try FormFields.fill(["a": ["HHH"]], in: form("", "/DA (/Helv 9 Tf 0 g) /Q 2"), output: output)
+        let own = CGRect(x: 100, y: 300, width: 200, height: 60), other = CGRect(x: 100, y: 200, width: 200, height: 60)
+        #expect(try Self.ink(output, in: own) * 4 < Self.ink(output, in: other))
+        #expect(try Self.ink(output, in: CGRect(x: 100, y: 300, width: 150, height: 60)) == 0)
+        #expect(try Self.ink(output, in: own) > 20)
+    }
+
+    @Test("a value that means two options is refused")
+    func ambiguousOptions() throws {
+        // The states are named 0 and 1, and the labels are 1 and 2.
+        let url = try Self.form()
+        let text = String(decoding: try Data(contentsOf: url), as: UTF8.self)
+            .replacingOccurrences(of: "[(Small) (Large)]", with: "[(1) (2)]        ")
+            .replacingOccurrences(of: "[[(tp) (Taipei)] [(kh) (Kaohsiung)]]", with: "[[(x) (Taipei)] [(x) (Kaohsiung)]]  ")
+        try Data(text.utf8).write(to: url)
+        let output = Self.output()
+        let size = try Self.field("size", in: url).options, city = try Self.field("city", in: url).options
+        #expect(throws: FormFieldError.ambiguousOption(field: "size", value: "1", options: size)) {
+            try FormFields.fill(["size": ["1"]], in: url, output: output)
+        }
+        #expect(throws: FormFieldError.ambiguousOption(field: "city", value: "Kaohsiung", options: city)) {
+            try FormFields.fill(["city": ["Kaohsiung"]], in: url, output: output)
+        }
+        try FormFields.fill(["size": ["2"]], in: url, output: output)
+        #expect(try Self.field("size", in: output).value == ["1"])
+    }
+
+    @Test("fields without room or with a password are handled without drawing or showing them")
+    func hiddenFields() throws {
+        let form = try Self.form(name: "/Ff 8192"), output = Self.output()
+        #expect(try Self.field("person.name", in: form).value.isEmpty)
+        #expect(throws: FormFieldError.unsupported(field: "person.name")) {
+            try FormFields.fill(["person.name": ["x"]], in: form, output: output)
+        }
+        let hidden = try Round6FixTests.rawPDF([
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Annots [4 0 R] >>",
+            "<< /T (a) /FT /Tx /Type /Annot /Subtype /Widget /Rect [0 0 0 0] >>",
+        ])
+        #expect(try FormFields.fill(["a": ["x"]], in: hidden, output: output).clippedFields.isEmpty)
+        #expect(try Self.field("a", in: output).value == ["x"])
+    }
+
+    @Test("a copy that lost something is found when it is read back", arguments: [
+        ("/Font << /Helv 5 0 R >> >>", "/Font << >>             >>"), ("/Title (Part one)", "/Title (Part two)"), ("20 20 360 1 re f", "20 20 360 2 re f"),
+    ])
+    func readsBack(original: String, changed: String) throws {
+        let form = try Self.form(
+            catalog: "/Outlines 20 0 R", extra: ["<< /Type /Outlines /First 21 0 R /Last 21 0 R /Count 1 >>",
+                                                 "<< /Title (Part one) /Parent 20 0 R /Dest [3 0 R /Fit] /Next 99 0 R >>"])
+        let data = try Data(contentsOf: form), tree = try FormFieldTree(url: form)
+        try FormFields.check(data, against: tree, expected: tree.nodes.map(\.field), changes: [:])
+        let other = String(decoding: data, as: UTF8.self).replacingOccurrences(of: original, with: changed)
+        #expect(other.utf8.count == data.count && Data(other.utf8) != data)
+        #expect(throws: FormFieldError.readBack(what: "the rest of the document")) {
+            try FormFields.check(Data(other.utf8), against: tree, expected: tree.nodes.map(\.field), changes: [:])
+        }
+        #expect(throws: FormFieldError.readBack(what: "person.name")) {
+            try FormFields.check(data, against: tree, expected: tree.nodes.map(\.field), changes: [tree.nodes[0].dictionary: [:]])
+        }
     }
 
     @Test("a comb field puts one character in each cell, on a turned widget too")

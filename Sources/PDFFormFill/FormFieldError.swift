@@ -18,13 +18,16 @@ public enum FormFieldError: Error, Equatable, CustomStringConvertible {
     case unsupported(field: String)
     case valueCount(field: String, given: Int)
     case notAnOption(field: String, value: String, options: [FormField.Option])
+    /// Means more than one option: the label of one is the stored value of
+    /// another, or two store the same value.
+    case ambiguousOption(field: String, value: String, options: [FormField.Option])
     case tooLong(field: String, length: Int, limit: Int)
     /// A line break in a field of one line.
     case lineBreak(field: String)
     /// Characters no installed font has.
     case missingCharacters(field: String, characters: [String])
     /// The finished file does not read back as intended; `what` names the
-    /// field or page.
+    /// field or part of the document.
     case readBack(what: String)
 
     public var description: String {
@@ -40,6 +43,8 @@ public enum FormFieldError: Error, Equatable, CustomStringConvertible {
         case let .valueCount(field, given): return "\(field) does not take \(given) values"
         case let .notAnOption(field, value, options):
             return "\(field) has no option \(value); its options are \(options.map(\.description).joined(separator: ", "))"
+        case let .ambiguousOption(field, value, options):
+            return "\(value) means more than one option of \(field); its options are \(options.map(\.description).joined(separator: ", "))"
         case let .tooLong(field, length, limit): return "\(field) takes \(limit) characters, got \(length)"
         case .lineBreak(let field): return "\(field) takes one line"
         case let .missingCharacters(field, characters):

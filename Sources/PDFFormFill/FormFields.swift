@@ -7,8 +7,8 @@ import Foundation
 /// The filled file holds every object of the original, copied without being
 /// redrawn (see `PDFObjectWriter`); only the named fields get a new value and
 /// a new appearance. The result is read back before it is written: the named
-/// fields must hold the new values, every other field its old one, and every
-/// page its original content.
+/// fields must hold the new values and have an appearance, and everything else
+/// must be the same, object by object.
 public enum FormFields {
 
     public struct Result: Equatable, Sendable {
@@ -55,7 +55,7 @@ public enum FormFields {
                 if try set(value, node, tree, &writer, &appearances) { clipped.append(node.field.name) }
             }
             data = try copy(tree, &writer)
-            try check(data, against: tree, expected: expected)
+            try check(data, against: tree, expected: expected, changes: writer.overrides)
         } catch let refusal as StampRefusal {
             throw FormFillError.unstampable(refusal)
         }
@@ -87,7 +87,16 @@ public enum FormFields {
             // The rich-text copy and the selected indices restate the old value.
             changes.updateValue(nil, forKey: "RV")
             changes.updateValue(nil, forKey: "I")
+            if strings.count > 1 {
+                // Required beside several values.
+                let chosen = node.field.options.indices.filter { value.contains(node.field.options[$0].value) }
+                changes["I"] = Data("[\(chosen.map(String.init).joined(separator: " "))]".utf8)
+            }
             for widget in node.widgets {
+                guard widget.isVisible else {
+                    writer.change(widget.dictionary, ["AP": nil])
+                    continue
+                }
                 let appearance = try FieldAppearance(value, node: node, widget: widget, tree: tree)
                 appearances.append(appearance)
                 clipped = clipped || appearance.isClipped
@@ -111,7 +120,8 @@ public enum FormFields {
     }
 
     /// Reads the finished file back.
-    private static func check(_ data: Data, against original: FormFieldTree, expected: [FormField]) throws {
+    static func check(_ data: Data, against original: FormFieldTree, expected: [FormField],
+                      changes: [CGPDFDictionaryRef: [String: Data?]]) throws {
         guard let provider = CGDataProvider(data: data as CFData), let document = CGPDFDocument(provider) else {
             throw FormFieldError.readBack(what: "the document")
         }
@@ -121,22 +131,20 @@ public enum FormFields {
         for (field, intended) in zip(fields, expected) where field != intended {
             throw FormFieldError.readBack(what: intended.name)
         }
+        for (before, after) in zip(original.nodes, filled.nodes) where !before.isButton && changes[before.dictionary] != nil {
+            var stream: CGPDFStreamRef?
+            for widget in after.widgets where widget.isVisible {
+                guard let looks = widget.dictionary.dictionary("AP"), CGPDFDictionaryGetStream(looks, "N", &stream) else {
+                    throw FormFieldError.readBack(what: after.field.name)
+                }
+            }
+        }
         guard document.numberOfPages == original.document.numberOfPages else {
             throw FormFieldError.readBack(what: "the list of pages")
         }
-        for number in 0..<document.numberOfPages {
-            guard let before = original.document.page(at: number + 1), let after = document.page(at: number + 1),
-                  try content(of: before) == content(of: after) else {
-                throw FormFieldError.readBack(what: "page \(number + 1)")
-            }
-        }
-    }
-
-    private static func content(of page: CGPDFPage) throws -> [Data] {
-        try FormStamper.contentStreams(of: page).map { stream in
-            var format = CGPDFDataFormat.raw
-            guard let data = CGPDFStreamCopyData(stream, &format) else { throw StampRefusal.undecodableStream }
-            return data as Data
+        var comparison = PDFObjectComparison(changes: changes)
+        guard comparison.matches(original.document, document) else {
+            throw FormFieldError.readBack(what: "the rest of the document")
         }
     }
 }

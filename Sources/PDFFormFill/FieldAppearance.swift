@@ -47,7 +47,7 @@ final class FieldAppearance {
         }
         context.beginPDFPage(nil)
         let width = Self.drawBox(look, widget.dictionary, CGRect(origin: .zero, size: size), in: context)
-        let text = TextStyle(node.inherited, form: tree.acroForm)
+        let text = TextStyle(node.inherited.refined(by: widget.dictionary), form: tree.acroForm)
         let inner = CGRect(origin: .zero, size: size).insetBy(dx: width, dy: width)
         context.clip(to: inner)
         let missing: Set<String>

@@ -102,6 +102,8 @@ struct FormFieldNode {
         /// The widget's rectangle in page space.
         let frame: CGRect
         let place: FormField.Place
+        /// Whether the field takes up any room; hidden ones often do not.
+        var isVisible: Bool { frame.width > 0 && frame.height > 0 }
         /// The ticked appearances a checkbox or radio button has here.
         let states: [[UInt8]]
 
@@ -162,7 +164,8 @@ struct FormFieldNode {
             } ?? []
             value = inherited.value?.texts ?? []
         case .text:
-            value = inherited.value?.texts ?? []
+            // What a password or file field holds is not to be shown.
+            value = inherited.has(flag: 14) || inherited.has(flag: 21) ? [] : inherited.value?.texts ?? []
         case .button, .signature:
             break
         }
@@ -200,13 +203,18 @@ struct FormFieldNode {
 
     private func option(_ given: String) throws -> String {
         if isButton && given == FormField.off { return given }
-        if let option = field.options.first(where: { $0.value == given }) { return option.value }
-        let labelled = field.options.filter { $0.label == given }
-        if labelled.count == 1 { return labelled[0].value }
-        guard field.acceptsOtherValues else {
-            throw FormFieldError.notAnOption(field: field.name, value: given, options: field.options)
+        let named = field.options.filter { $0.value == given || $0.label == given }
+        guard let option = named.first else {
+            guard field.acceptsOtherValues else {
+                throw FormFieldError.notAnOption(field: field.name, value: given, options: field.options)
+            }
+            return given
         }
-        return given
+        // One option's label can be another's value, and two options can store the same value.
+        guard field.options.allSatisfy({ $0 == option || ($0.value != option.value && !named.contains($0)) }) else {
+            throw FormFieldError.ambiguousOption(field: field.name, value: given, options: field.options)
+        }
+        return option.value
     }
 }
 

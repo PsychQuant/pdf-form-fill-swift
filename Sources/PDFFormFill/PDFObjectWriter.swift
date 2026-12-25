@@ -148,9 +148,12 @@ struct PDFObjectWriter {
         var out = Data("[".utf8)
         for i in 0..<CGPDFArrayGetCount(array) {
             var object: CGPDFObjectRef?
-            guard CGPDFArrayGetObject(array, i, &object), let object else { throw StampRefusal.unreadable(.arrayEntry) }
+            let found = CGPDFArrayGetObject(array, i, &object)
+            // In a whole document, a reference to an object that is not there (a
+            // deleted page's bookmark) stays what it means, the null object.
+            guard found && object != nil || wholeDocument else { throw StampRefusal.unreadable(.arrayEntry) }
             if i > 0 { out.append(Data(" ".utf8)) }
-            out.append(try value(object))
+            out.append(try object.map { try value($0) } ?? Data("null".utf8))
             try checkBudget(adding: out.count)
         }
         out.append(Data("]".utf8))
@@ -234,8 +237,11 @@ struct PDFObjectWriter {
         try descend()
         defer { depth -= 1 }
         var format = CGPDFDataFormat.raw
-        guard let copied = CGPDFStreamCopyData(stream, &format) else { throw StampRefusal.undecodableStream }
-        let decoded = copied as Data
+        let copied = CGPDFStreamCopyData(stream, &format)
+        // An empty stream (the look of an unticked box) may give no data at all.
+        guard let decoded = copied.map({ $0 as Data }) ?? (dictionary.integer("Length") == 0 ? Data() : nil) else {
+            throw StampRefusal.undecodableStream
+        }
         try checkBudget(adding: decoded.count)
         var entries = try self.entries(of: dictionary, skipping: ["Length", "Filter", "DecodeParms", "DL"])
         let data: Data
@@ -420,6 +426,8 @@ struct PDFObjectWriter {
     /// zlib (RFC 1950) data for /FlateDecode: a header, raw deflate, and
     /// the Adler-32 checksum.
     static func deflate(_ data: Data) throws -> Data {
+        // An empty final block, whatever the library makes of no input.
+        guard !data.isEmpty else { return Data([0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01]) }
         guard let raw = try? (data as NSData).compressed(using: .zlib) as Data else {
             throw StampRefusal.compressionFailed
         }

@@ -85,14 +85,14 @@ print(result.clippedFields)
 
 A value is a list of strings: one for most fields, several for a list that allows
 it, none to clear a list. Checkboxes, radio buttons, dropdowns and lists take an
-option's stored value or its label, and `Off` unticks a checkbox or radio button.
+option's stored value or its label (refused when that means two different options), and `Off` unticks a checkbox or radio button.
 
 Every object of the form is copied as described under [Page size](#page-size);
 only the named fields change. Each gets its value and an appearance drawn with the
 font, size, colour, alignment, border and background the form sets, and with a
 font of this Mac for characters that font lacks, embedded in the file. The result
-is read back before it is written: the named fields must hold the new values,
-every other field its old one, and every page its original content.
+is read back before it is written: the named fields must hold the new values
+and have an appearance, and everything else must be the same, object by object.
 
 Refused, with nothing written: a name the form does not have, a value the field
 does not take (not an option, too long, several lines in a field of one line), a
