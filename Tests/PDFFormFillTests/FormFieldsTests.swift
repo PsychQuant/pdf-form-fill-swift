@@ -41,8 +41,8 @@ struct FormFieldsTests {
         try #require(try FormFields.list(in: url).first { $0.name == name })
     }
 
-    /// The number of dark pixels of page 1, drawn with its annotations, in `rect`.
-    static func ink(_ url: URL, in rect: CGRect) throws -> Int {
+    /// Page 1 drawn with its annotations, one byte per bp², top row first.
+    static func render(_ url: URL) throws -> [UInt8] {
         let page = try #require(PDFDocument(url: url)?.page(at: 0))
         var pixels = [UInt8](repeating: 255, count: 400 * 400)
         try pixels.withUnsafeMutableBytes { buffer in
@@ -51,6 +51,12 @@ struct FormFieldsTests {
                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
             page.draw(with: .mediaBox, to: context)
         }
+        return pixels
+    }
+
+    /// The number of dark pixels of page 1, drawn with its annotations, in `rect`.
+    static func ink(_ url: URL, in rect: CGRect) throws -> Int {
+        let pixels = try render(url)
         var count = 0
         for y in Int(rect.minY)..<Int(rect.maxY) {
             for x in Int(rect.minX)..<Int(rect.maxX) where pixels[(399 - y) * 400 + x] < 200 { count += 1 }
@@ -250,6 +256,37 @@ struct FormFieldsTests {
             #expect(!FileManager.default.fileExists(atPath: output.path))
         }
         #expect(throws: FormFillError.self) { try FormFields.fill(["agree": ["Yes"]], in: form, output: form) }
+    }
+
+    /// The same 40 × 40 drawing (a disc with a hole and a diagonal) in both encodings.
+    static let faxImage = "26a1abad69641fd2c20d2c20d2d34b4d2d0aeb4bad79a0fadffffffffc7ffb5fb5fb5fd696968e4169061690e9"
+            + "455540040040"
+    static let jbig2Image = "000000003000010000001300000028000000280000000000000000010000000000012600010000005200000028"
+            + "000000280000000000000000000003fffdff02fefefe9a652d817348bfc32f95149bb75f467f7416be9b592299"
+            + "3e4cb739e20b96d116387b6f730a76fc4cc48d2771662454013d39c4d0ecc3ffac"
+
+    @Test("a scanned page's fax and JBIG2 images look the same after filling", arguments: [
+        ("[/ASCIIHexDecode /CCITTFaxDecode] /DecodeParms [null << /K -1 /Columns 40 /Rows 40 >>]", faxImage),
+        ("[/ASCIIHexDecode /JBIG2Decode]", jbig2Image),
+    ])
+    func bilevelImages(filter: String, data: String) throws {
+        let form = try Round6FixTests.rawPDF([
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] /DA (/Helv 10 Tf 0 g) >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Contents 4 0 R /Annots [6 0 R] "
+                + "/Resources << /XObject << /I 5 0 R >> >> >>",
+            Round6FixTests.stream("", "q 80 0 0 80 10 300 cm /I Do Q"),
+            Round6FixTests.stream("/Type /XObject /Subtype /Image /Width 40 /Height 40 /BitsPerComponent 1 "
+                                  + "/ColorSpace /DeviceGray /Filter \(filter)", data + ">"),
+            "<< /T (a) /FT /Tx /Type /Annot /Subtype /Widget /Rect [10 100 200 120] >>",
+        ])
+        let output = Self.output()
+        _ = try FormFields.fill(["a": ["typed"]], in: form, output: output)
+        let image = CGRect(x: 10, y: 300, width: 80, height: 80)
+        #expect((500..<5900).contains(try Self.ink(form, in: image)))
+        // Everything above the field.
+        #expect(try Self.render(form).prefix(400 * 270) == Self.render(output).prefix(400 * 270))
+        #expect(try Self.ink(output, in: CGRect(x: 10, y: 100, width: 190, height: 20)) > 20)
     }
 
     @Test("forms that cannot be filled safely are refused")

@@ -247,6 +247,7 @@ struct PDFObjectWriter {
         let data: Data
         switch format {
         case .raw:
+            try Self.checkBilevelImage(dictionary, holds: decoded.count)
             data = try Self.deflate(decoded)
             entries.append(("Filter", Data("/FlateDecode".utf8)))
         case .jpegEncoded:
@@ -262,20 +263,33 @@ struct PDFObjectWriter {
         try set(number, Self.streamBody(entries: entries, data: data))
     }
 
+    /// Refuses a fax or JBIG2 image whose data is too short to be decoded
+    /// pixels. The copy drops the original /Filter, so data handed over still
+    /// encoded would become a broken image, and reading the output back would
+    /// find the same bytes on both sides.
+    static func checkBilevelImage(_ dictionary: CGPDFDictionaryRef, holds count: Int) throws {
+        guard filters(of: dictionary).contains(where: { $0 == "CCITTFaxDecode" || $0 == "JBIG2Decode" }) else { return }
+        guard let width = dictionary.integer("Width"), let height = dictionary.integer("Height"),
+              (0...1_000_000).contains(width), (0...1_000_000).contains(height),
+              count >= (width + 7) / 8 * height else { throw StampRefusal.undecodableStream }
+    }
+
+    /// The names of a stream's filters, in order; "" for an entry that is not a name.
+    private static func filters(of dictionary: CGPDFDictionaryRef) -> [String] {
+        var name: UnsafePointer<CChar>?
+        var list: CGPDFArrayRef?
+        if CGPDFDictionaryGetName(dictionary, "Filter", &name), let name { return [String(cString: name)] }
+        guard CGPDFDictionaryGetArray(dictionary, "Filter", &list), let list else { return [] }
+        return (0..<CGPDFArrayGetCount(list)).map { index in
+            var name: UnsafePointer<CChar>?
+            guard CGPDFArrayGetName(list, index, &name), let name else { return "" }
+            return String(cString: name)
+        }
+    }
+
     /// The /DecodeParms that belonged to a DCTDecode filter, if any.
     private mutating func dctParameters(of dictionary: CGPDFDictionaryRef) throws -> Data? {
-        var filterName: UnsafePointer<CChar>?
-        var filters: CGPDFArrayRef?
-        var index: Int?
-        if CGPDFDictionaryGetName(dictionary, "Filter", &filterName), let filterName {
-            index = String(cString: filterName) == "DCTDecode" ? 0 : nil
-        } else if CGPDFDictionaryGetArray(dictionary, "Filter", &filters), let filters {
-            for i in 0..<CGPDFArrayGetCount(filters) {
-                var name: UnsafePointer<CChar>?
-                if CGPDFArrayGetName(filters, i, &name), let name, String(cString: name) == "DCTDecode" { index = i }
-            }
-        }
-        guard let index else { return nil }
+        guard let index = Self.filters(of: dictionary).lastIndex(of: "DCTDecode") else { return nil }
         var parameters: CGPDFDictionaryRef?
         var list: CGPDFArrayRef?
         if CGPDFDictionaryGetDictionary(dictionary, "DecodeParms", &parameters), let parameters, index == 0 {
