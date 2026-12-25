@@ -1,0 +1,61 @@
+# swift test on macOS: the package needs PDFKit and CoreGraphics.
+# Same layout as PsychQuant/macdoc's tests.yml.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    # The Intel machine: Apple silicon ones queue for hours or are never assigned,
+    # and nothing here needs one.
+    runs-on: macos-26-intel
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+      # The tests that compile an overlay skip themselves when xelatex is missing.
+      - name: Install xelatex (BasicTeX)
+        run: |
+          brew install --cask basictex
+          echo /Library/TeX/texbin >> "$GITHUB_PATH"
+          export PATH=/Library/TeX/texbin:$PATH
+          # tlmgr installs nothing while a newer tlmgr is out. mirror.ctan.org sends
+          # each run to some mirror, and one that is still copying an update fails
+          # the checksum, so go on to named mirrors before giving up.
+          installed=
+          for mirror in https://mirror.ctan.org \
+                        https://ctan.math.utah.edu/ctan/tex-archive \
+                        https://mirrors.mit.edu/CTAN; do
+            repository=$mirror/systems/texlive/tlnet
+            if sudo -H "$(command -v tlmgr)" --repository "$repository" update --self &&
+               sudo -H "$(command -v tlmgr)" --repository "$repository" install xecjk; then
+              installed=1
+              break
+            fi
+          done
+          test -n "$installed"
+          kpsewhich tikz.sty geometry.sty hyperref.sty xeCJK.sty
+      - run: swift --version
+      # Limits on the steps, not only on the job: a job that runs out of time leaves no log.
+      - name: Build
+        timeout-minutes: 30
+        run: swift build --build-tests
+      - name: Test
+        timeout-minutes: 30
+        shell: bash
+        run: swift test --skip-build 2>&1 | tee "$RUNNER_TEMP/test.log"
+      - name: Failed tests
+        if: failure()
+        run: |
+          grep -nE 'error:|✘|Fatal error|Test Case .* failed' "$RUNNER_TEMP/test.log" | tail -200
+          echo "--- end of the log"; tail -40 "$RUNNER_TEMP/test.log"

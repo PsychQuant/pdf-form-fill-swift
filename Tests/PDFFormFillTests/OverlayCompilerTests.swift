@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import PDFFormFill
+@testable import PDFFormFill
 import PDFVisualDiff
 import Testing
 
@@ -11,7 +11,7 @@ let xelatexAvailable = OverlayCompiler.locate("xelatex") != nil
 struct OverlayCompilerTests {
 
     static func workspace() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("overlay-src-\(UUID().uuidString)", isDirectory: true)
+        let dir = TestFiles.directory.appendingPathComponent("overlay-src-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -73,6 +73,31 @@ struct OverlayCompilerTests {
         } catch FormFillError.compilationFailed(let logTail) {
             #expect(logTail.contains("Undefined control sequence"))
         }
+    }
+
+    @Test("a font that is not installed is reported by name", .enabled(if: xelatexAvailable, "xelatex not found"),
+          arguments: ["No Such Font", "No Such Font With A Name So Long That fontspec Has To Break Its Message"])
+    func fontNotInstalled(name: String) throws {
+        let dir = try Self.workspace()
+        let setup = "\\usepackage{xeCJK}\n\\setCJKmainfont{\(name)}\n\\pagestyle{empty}"
+        let tex = try Self.write(Self.minimalA4.replacingOccurrences(of: "\\pagestyle{empty}", with: setup), in: dir)
+        let error = #expect(throws: FormFillError.fontNotFound(name)) {
+            try OverlayCompiler().compile(tex: tex)
+        }
+        #expect(error?.description.contains(name) == true)
+    }
+
+    @Test("the missing font is read from the log's first error only", arguments: [
+        ("! Package fontspec Error: The font \"PingFang TC\" cannot be found.\n\nFor immediate help", "PingFang TC"),
+        ("! Package fontspec Error: \n(fontspec)                The font \"PingFang TC\" cannot be\n(fontspec)"
+            + "                found; this may be but usually is not a fontspec bug.", "PingFang TC"),
+        ("! Font \\x=\"Foo Bar\" at 10.0pt not loadable: Metric (TFM) file or installed font\n not found.", "Foo Bar"),
+        ("! Undefined control sequence.\nl.5 \\x\n! Package fontspec Error: The font \"A\" cannot be found.", nil),
+        ("Package fontspec Warning: Font \"A\" does not contain requested Script \"CJK\".", nil),
+    ] as [(String, String?)])
+    func missingFontInLog(text: String, expected: String?) throws {
+        let log = try Self.write("This is XeTeX\n" + text + "\n", in: Self.workspace(), name: "overlay.log")
+        #expect(OverlayCompiler.missingFont(in: log) == expected)
     }
 
     @Test("an overlay that is not A4 is refused with both sizes", .enabled(if: xelatexAvailable, "xelatex not found"))

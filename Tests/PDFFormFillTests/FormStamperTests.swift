@@ -13,7 +13,7 @@ struct FormStamperTests {
     ]
 
     static func output() -> URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("stamped-\(UUID().uuidString).pdf")
+        TestFiles.directory.appendingPathComponent("stamped-\(UUID().uuidString).pdf")
     }
 
     static func verify(original: URL, output: URL, overlay: URL) throws -> OverlayReport {

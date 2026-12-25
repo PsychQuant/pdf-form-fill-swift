@@ -76,7 +76,7 @@ struct Round1FixTests {
 
     @Test("an original with an annotation is refused")
     func annotatedOriginal() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("annotated-\(UUID().uuidString).pdf")
+        let url = TestFiles.directory.appendingPathComponent("annotated-\(UUID().uuidString).pdf")
         let consumer = try #require(CGDataConsumer(url: url as CFURL))
         let context = try #require(CGContext(consumer: consumer, mediaBox: nil, nil))
         var box = CGRect(origin: .zero, size: SyntheticPDF.a4)

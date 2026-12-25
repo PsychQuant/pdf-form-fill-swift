@@ -41,9 +41,7 @@ enum SyntheticPDF {
     }
 
     static func make(_ pages: [Page], name: String = UUID().uuidString) throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pdf-form-fill-tests", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let url = dir.appendingPathComponent(name).appendingPathExtension("pdf")
+        let url = TestFiles.directory.appendingPathComponent(name).appendingPathExtension("pdf")
         try write(pages, to: url)
         return url
     }

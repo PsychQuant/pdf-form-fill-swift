@@ -29,11 +29,14 @@ public enum FormStamper {
     public static func stamp(original: URL, overlay: URL, pageMode: PageMode = .a4, output: URL) throws {
         let inputs = [(original, "blank form"), (overlay, "compiled overlay")]
         try refuseOverwriting(inputs: inputs, with: output)
+        // A page does not keep its document alive; both are held to the end.
         let (originalDocument, page) = try singleDocument(original, isOriginal: true)
+        defer { withExtendedLifetime(originalDocument) {} }
         let box = page.getBoxRect(.cropBox)
         let target = try targetSize(of: page, pageMode: pageMode)
 
         let (overlayDocument, overlayPage) = try singleDocument(overlay, isOriginal: false)
+        defer { withExtendedLifetime(overlayDocument) {} }
         let overlayRotation = ((Int(overlayPage.rotationAngle) % 360) + 360) % 360
         guard overlayRotation == 0 else { throw FormFillError.rotatedOverlay(degrees: overlayRotation) }
         // Stamping copies only page content, so annotations would be lost unseen.
@@ -46,10 +49,6 @@ public enum FormStamper {
                                                  expectedWidth: Double(target.width), expectedHeight: Double(target.height))
         }
 
-        // A name independent of the output's, so a long output name still
-        // fits the file system, with 128 random bits.
-        let temporary = output.deletingLastPathComponent()
-            .appendingPathComponent(".pff-\(UUID().uuidString.replacingOccurrences(of: "-", with: "")).tmp")
         // The page keeps the original's top-left corner, so the original's
         // content renders with exactly the transform it had on its own.
         let pageBox = pageMode == .a4
@@ -62,6 +61,15 @@ public enum FormStamper {
         } catch let refusal as StampRefusal {
             throw FormFillError.unstampable(refusal)
         }
+        try write(data, to: output, inputs: inputs)
+    }
+
+    /// Writes `data` next to `output` and renames it into place.
+    static func write(_ data: Data, to output: URL, inputs: [(URL, String)]) throws {
+        // A name independent of the output's, so a long output name still
+        // fits the file system, with 128 random bits.
+        let temporary = output.deletingLastPathComponent()
+            .appendingPathComponent(".pff-\(UUID().uuidString.replacingOccurrences(of: "-", with: "")).tmp")
         do {
             try data.write(to: temporary, options: .withoutOverwriting)
         } catch {
@@ -83,6 +91,7 @@ public enum FormStamper {
         }
         try moveIntoPlace(temporary, to: output)
     }
+
     /// The output PDF: one page whose contents are the original's streams,
     /// unchanged and kept apart by q/Q, followed by the overlay drawn as a
     /// form XObject under a name the original does not use.

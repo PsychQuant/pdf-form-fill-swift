@@ -46,7 +46,7 @@ struct Round3FixTests {
 
     @Test("discard leaves a lookalike directory in the temporary directory alone")
     func discardOwnsOnlyItsOwn() throws {
-        let lookalike = FileManager.default.temporaryDirectory
+        let lookalike = TestFiles.directory
             .appendingPathComponent("\(OverlayCompiler.directoryPrefix)unrelated-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: lookalike, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: lookalike) }

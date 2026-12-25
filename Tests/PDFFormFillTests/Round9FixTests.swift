@@ -9,7 +9,7 @@ struct Round9FixTests {
 
     static func stampAlone(_ blank: URL) throws -> URL {
         let overlay = try SyntheticPDF.make(size: SyntheticPDF.a4, [])
-        let out = FileManager.default.temporaryDirectory.appendingPathComponent("r9-\(UUID().uuidString).pdf")
+        let out = TestFiles.directory.appendingPathComponent("r9-\(UUID().uuidString).pdf")
         try FormStamper.stamp(original: blank, overlay: overlay, pageMode: .original, output: out)
         return out
     }
@@ -60,7 +60,7 @@ struct Round9FixTests {
 
     @Test("text outside a node is reported apart from characters a font lacks")
     func nullfontSeparated() throws {
-        let log = FileManager.default.temporaryDirectory.appendingPathComponent("r9-\(UUID().uuidString).log")
+        let log = TestFiles.directory.appendingPathComponent("r9-\(UUID().uuidString).log")
         try """
         Missing character: There is no ; ("3B) in font nullfont!
         Missing character: There is no x ("78) in font nullfont!
@@ -103,7 +103,7 @@ struct Round9FixTests {
 
     @Test("an original that needs a password is reported as locked")
     func lockedOriginal() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("locked-\(UUID().uuidString).pdf")
+        let url = TestFiles.directory.appendingPathComponent("locked-\(UUID().uuidString).pdf")
         defer { try? FileManager.default.removeItem(at: url) }
         let consumer = try #require(CGDataConsumer(url: url as CFURL))
         var media = CGRect(x: 0, y: 0, width: 595.2756, height: 841.8898)

@@ -2,6 +2,9 @@
 
 Fill a blank PDF form without touching it, and prove it.
 
+A form without fields is typed on through a TeX overlay, described first; one that
+brings its own fields is [filled by field name](#forms-with-their-own-fields).
+
 Only the typed text is typeset — in TeX, on a page of the output's size, with
 positions in bp measured from the page's top-left corner. The compiled overlay is stamped 1:1
 onto the original page at the PDF object level (no scaling, nothing redrawn), and
@@ -41,10 +44,68 @@ With a diff directory, none of the four artifacts may name the output, the
 blank form or the .tex. A .tex reached through a symbolic link behaves like the
 file itself.
 
+Definitions of `\BlankForm` with different values are refused, with the values
+listed, whether they use `\newcommand`, `\renewcommand`, `\providecommand` or
+`\def`; one inside `\iffalse … \fi` counts too, one in a comment does not.
+`result.unusedFields` names the skeleton's field macros that hold text but are
+used only in comments, so nothing of them was printed. The checks cannot tell,
+because they compare against the overlay.
+
 `\at{x}{y}{size}{text}` places one line with the left end of its baseline at
 (x, y). `\atbox{x}{y}{width}{size}{text}` does the same for a field of several
 lines, wrapping within `width` bp. The skeleton refuses a blank-form path
 containing `\ { } % # ^`, a control character or a line or paragraph separator, which TeX would misread.
+
+### Characters TeX changes
+
+TeX prints some characters differently from what was typed, without an error or
+a line in its log:
+
+| Typed | Printed | To print it as typed |
+|---|---|---|
+| `~` | a space | `\textasciitilde{}`, or the full-width `～` |
+| `--`, `---` | – , — | `-{}-`, `-{}-{}-` |
+| `"`, `'`, `` ` `` | ” , ’ , ‘ | `\textquotedbl{}`, `\textquotesingle{}`, `\textasciigrave{}` |
+| several spaces | one space | `\ ` for each space |
+| a space between CJK characters | nothing | `\ ` |
+| `%` | nothing, and the rest of the line is a comment | `\%` |
+
+`# $ & _ { }` need a backslash too, and `^` and `\` are `\textasciicircum{}` and
+`\textbackslash{}`; typed bare, most of them stop the compile with an error.
+
+## Forms with their own fields
+
+A form that brings fields (an AcroForm) is filled by field name, without TeX:
+
+```swift
+for field in try FormFields.list(in: form) { print(field.name, field.kind, field.value, field.options) }
+let result = try FormFields.fill(["person.name": ["王小明"], "agree": ["Yes"]], in: form, output: filledPDF)
+print(result.clippedFields)
+```
+
+A value is a list of strings: one for most fields, several for a list that allows
+it, none to clear a list. Checkboxes, radio buttons, dropdowns and lists take an
+option's stored value or its label (refused when that means two different options), and `Off` unticks a checkbox or radio button.
+
+Every object of the form is copied as described under [Page size](#page-size);
+only the named fields change. Each gets its value and an appearance drawn with the
+font, size, colour, alignment, border and background the form sets, and with a
+font of this Mac for characters that font lacks, embedded in the file. The result
+is read back before it is written: the named fields must hold the new values
+and have an appearance, and everything else must be the same, object by object.
+
+Refused, with nothing written: a name the form does not have, a value the field
+does not take (not an option, too long, several lines in a field of one line), a
+read-only, password, file or signature field or a push button, a character no
+installed font has, an XFA form, an encrypted PDF and a signed one. Text that does
+not fit its box is stored in full and reported in `clippedFields`.
+
+In our macOS tests PDFKit drew text fields differently from the appearance stored in
+the file: without the turn the form sets, and in another size when the form leaves the
+size open. Other readers may show the same field differently; Preview was not checked.
+
+The form's scripts are not run: totals are not recalculated and values are not
+reformatted. Rich-text formatting of a filled field is dropped.
 
 ## What is checked
 
@@ -104,8 +165,10 @@ render, which the threshold-free checks would rightly report.
 
 - macOS 14 or later.
 - A TeX engine for compiling overlays (default `xelatex`, looked up on PATH
-  and in `/Library/TeX/texbin`). The skeleton uses `xeCJK` with `PingFang TC`;
-  change `\setCJKmainfont` to any installed font.
+  and in `/Library/TeX/texbin`). The skeleton uses `xeCJK` with `PingFang TC`,
+  or `Heiti TC` on a Mac that has not downloaded PingFang; its comment shows how
+  to name another installed font. A font that is not installed is reported by
+  name (`FormFillError.fontNotFound`).
 
 ## Compiling overlays
 
@@ -119,11 +182,35 @@ error the end of the log is carried in the error instead.
 `OverlayCompiler.discard(_:)` removes only a directory the compiler created in
 the same process.
 
-## Known limitation
+## Known limitations
 
-Labels are read with PDFKit. Labels printed on one baseline without a space
-between them are merged by PDFKit, which spreads their positions evenly; treat
-those skeleton positions as hints.
+- **Merged labels.** Labels are read with PDFKit. Labels printed on one baseline
+  without a space between them are merged by PDFKit, which spreads their
+  positions evenly; treat those skeleton positions as hints.
+- **No overall time limit.** The compile has one, but reading the overlay's
+  content stream and rendering the pages do not. The form budget bounds nesting
+  and invocations, not the length of a content stream or the number of glyphs.
+- **The 256 MB limit is not a memory limit.** It bounds the bodies written to the
+  output. A stream is decoded completely before its size is checked, and the
+  overlay's content is joined outside the limit, so memory use can peak higher.
+- **Fonts without a usable `/FontBBox`.** A font that has none, and all vertical
+  writing, gets a box based on the em; a `/FontBBox` that is present but too
+  small is believed. A glyph drawing far outside that box is not noticed when it
+  also lies more than a page beyond the page, where no render reaches.
+- **A page barely larger than A4.** In page mode `.a4`, a page up to 0.01 bp larger
+  than A4 loses a strip too narrow to change a pixel at the resolution the strip
+  is checked at. Ink there is refused as a difference outside the overlay, not
+  as ink in the removed strip.
+- **Unbalanced `Q`.** An original with more `Q` than `q` is given the missing `q` in
+  front. A viewer that ignores a surplus `Q` in the blank form would keep a
+  transform that the filled form restores.
+- **Unusual page trees.** `/Parent` entries are left out wherever they occur, not
+  only in pages, and resources inherited over more than 64 levels are not found.
+  The original page's transparency `/Group` also applies to the overlay; group
+  colour spaces other than CMYK and `/K` groups are untested.
+- **Missing characters are read from the engine's log.** Only one-line messages in
+  the engine's English wording are recognized, and an unreadable log counts as
+  no message.
 
 ## License
 
