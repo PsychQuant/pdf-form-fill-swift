@@ -32,14 +32,23 @@ struct OverlaySource {
     /// The skeleton's field macros that are given text and never used.
     var unusedFields: [String] {
         let fields = definitions(of: "Field[A-Z]+")
-        var names: [String] = []
-        for field in fields where !names.contains(field.name) {
-            let own = fields.filter { $0.name == field.name }
-            guard own.contains(where: { !$0.value.allSatisfy(\.isWhitespace) }) else { continue }
-            // Every definition names the macro once itself.
-            if matches(#"\\"# + field.name + "(?![A-Za-z])").count == own.count { names.append(field.name) }
+        guard !fields.isEmpty else { return [] }
+        // Count all mentions once, then subtract the one in each definition.
+        let text = code as NSString
+        var uses: [String: Int] = [:]
+        for match in commands(matching: #"\\(Field[A-Z]+)(?![A-Za-z])"#) {
+            uses[text.substring(with: match.range(at: 1)), default: 0] += 1
         }
-        return names
+        var filled = Set<String>()
+        for field in fields {
+            uses[field.name, default: 0] -= 1
+            if !field.value.allSatisfy(\.isWhitespace) { filled.insert(field.name) }
+        }
+        // Report each field in order of first definition, even when redefined.
+        return fields.compactMap { field in
+            guard uses[field.name] == 0, filled.remove(field.name) != nil else { return nil }
+            return field.name
+        }
     }
 
     private struct Definition {
@@ -51,20 +60,29 @@ struct OverlaySource {
     /// macros whose name matches `name`, in source order.
     private func definitions(of name: String) -> [Definition] {
         let macro = #"\\("# + name + ")"
-        let head = #"\\(?:(?:(?:re)?new|provide)command\*?\s*(?:\{\s*"# + macro + #"\s*\}|"# + macro + #")|[egx]?def\s*"#
-            + macro + #")\s*(?=\{)"#
+        // LaTeX accepts an explicit [0] for a macro with no arguments.
+        let latex = #"(?:(?:re)?new|provide)command\s*\*?\s*(?:\{\s*"# + macro + #"\s*\}|"# + macro
+            + #")(?:\s*\[\s*0\s*\])?"#
+        let head = #"\\(?:"# + latex + #"|[egx]?def\s*"# + macro + #")\s*(?=\{)"#
         let text = code as NSString
-        return matches(head).compactMap { match in
+        return commands(matching: head).compactMap { match in
             guard let named = (1...3).map({ match.range(at: $0) }).first(where: { $0.location != NSNotFound }),
                   let value = group(in: text, at: match.range.location + match.range.length) else { return nil }
             return Definition(name: text.substring(with: named), value: value)
         }
     }
 
-    private func matches(_ pattern: String) -> [NSTextCheckingResult] {
+    private func commands(matching pattern: String) -> [NSTextCheckingResult] {
         // The patterns are constants of this type.
         let expression = try! NSRegularExpression(pattern: pattern)
-        return expression.matches(in: code, range: NSRange(location: 0, length: (code as NSString).length))
+        let text = code as NSString
+        return expression.matches(in: code, range: NSRange(location: 0, length: text.length)).filter { match in
+            // TeX reads \\ as one command. In \\FieldA the name is literal
+            // text, whereas \\\FieldA invokes the field after a line break.
+            var start = match.range.location
+            while start > 0, text.character(at: start - 1) == 0x5C { start -= 1 }
+            return (match.range.location - start).isMultiple(of: 2)
+        }
     }
 
     /// The text between the brace at `start` and the one that closes it, or

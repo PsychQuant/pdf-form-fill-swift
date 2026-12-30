@@ -74,6 +74,18 @@ struct FormFillerTests {
         #expect(try FormFiller.blankForm(for: tex).lastPathComponent == "blank.pdf")
     }
 
+    @Test("blankForm follows the .tex symlink even when another blank.pdf exists next to the link")
+    func blankFormThroughSymlink() throws {
+        let tex = try Self.project(typed: "")
+        let other = try OverlayCompilerTests.workspace()
+        let link = other.appendingPathComponent("link.tex")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: tex)
+        let original = tex.deletingLastPathComponent().appendingPathComponent("blank.pdf")
+        try FileManager.default.copyItem(at: original, to: other.appendingPathComponent("blank.pdf"))
+        let selected = try FormFiller.blankForm(for: link)
+        #expect(selected.resolvingSymlinksInPath() == original.resolvingSymlinksInPath())
+    }
+
     @Test("a .tex without \\BlankForm is reported")
     func missingMacro() throws {
         let tex = try Self.project(typed: "", blankFormLine: "")
@@ -84,6 +96,7 @@ struct FormFillerTests {
 
     @Test("two \\BlankForm definitions with different values are refused", arguments: [
         "\\newcommand{\\BlankForm}{b.pdf}", "\\renewcommand{\\BlankForm}{b.pdf}", "\\providecommand*\\BlankForm{b.pdf}",
+        #"\renewcommand{\BlankForm}[0]{b.pdf}"#, #"\renewcommand*\BlankForm [0] {b.pdf}"#,
         "\\def\\BlankForm{b.pdf}", "\\iffalse \\newcommand{\\BlankForm}{b.pdf} \\fi",
     ])
     func ambiguousBlankForm(second: String) throws {

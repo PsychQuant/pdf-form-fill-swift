@@ -15,6 +15,11 @@ struct OverlaySourceTests {
         // A second definition is not a use.
         ("\\newcommand{\\FieldA}{}\n\\renewcommand{\\FieldA}{x}", ["FieldA"]),
         ("\\newcommand{\\FieldB}{x}\n\\newcommand{\\FieldA}{x}", ["FieldB", "FieldA"]),
+        (#"\newcommand*{\FieldA}[0]{x} first\\FieldA"#, ["FieldA"]),
+        (#"\newcommand\FieldA[0]{x} first\\\FieldA"#, []),
+        (#"\newcommand{\FieldA}{x} first\\\\FieldA"#, ["FieldA"]),
+        (#"\newcommand{\FieldA}{x} \FieldAbc"#, ["FieldA"]),
+        (#"\newcommand\FieldB{}\newcommand\FieldA{y}\renewcommand\FieldB[0]{x}"#, ["FieldB", "FieldA"]),
     ] as [(String, [String])])
     func unusedFields(source: String, expected: [String]) {
         #expect(OverlaySource(source).unusedFields == expected)
@@ -23,5 +28,15 @@ struct OverlaySourceTests {
     @Test("the value of a definition may span lines and hold groups")
     func multiLineValue() {
         #expect(OverlaySource("\\def\\BlankForm{%\n  a{b}.pdf}").blankForms == ["a{b}.pdf"])
+    }
+
+    @Test("only real zero-argument definitions select the blank form", arguments: [
+        (#"\\newcommand{\BlankForm}{a.pdf}"#, []),
+        (#"\\\newcommand{\BlankForm}{a.pdf}"#, ["a.pdf"]),
+        (#"\providecommand*{\BlankForm} [0] {表格.pdf}"#, ["表格.pdf"]),
+        (#"\newcommand{\BlankForm}[1]{#1.pdf}"#, []),
+    ] as [(String, [String])])
+    func blankFormDefinitions(source: String, expected: [String]) {
+        #expect(OverlaySource(source).blankForms == expected)
     }
 }
