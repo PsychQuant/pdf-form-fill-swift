@@ -100,7 +100,7 @@ public enum FormFiller {
     }
 
     /// The blank form named by `\newcommand{\BlankForm}{…}` or `\def\BlankForm{…}`
-    /// in `tex`. A relative path is resolved against the .tex file's directory.
+    /// in `tex`. A relative path is resolved next to the real .tex file, as in fill.
     /// Definitions with different values are refused, since which one TeX
     /// would use depends on the code around them.
     public static func blankForm(for tex: URL) throws -> URL {
@@ -114,7 +114,7 @@ public enum FormFiller {
         let expanded = (value as NSString).expandingTildeInPath
         let url = expanded.hasPrefix("/")
             ? URL(fileURLWithPath: expanded)
-            : tex.deletingLastPathComponent().appendingPathComponent(expanded)
+            : tex.resolvingSymlinksInPath().deletingLastPathComponent().appendingPathComponent(expanded)
         let resolved = url.standardizedFileURL
         guard FileManager.default.fileExists(atPath: resolved.path) else {
             throw FormFillError.blankFormNotFound(resolved.path)

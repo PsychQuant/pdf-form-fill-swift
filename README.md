@@ -46,10 +46,13 @@ file itself.
 
 Definitions of `\BlankForm` with different values are refused, with the values
 listed, whether they use `\newcommand`, `\renewcommand`, `\providecommand` or
-`\def`; one inside `\iffalse … \fi` counts too, one in a comment does not.
+`\def`. The LaTeX commands can give the argument count explicitly as `[0]`.
+A definition inside `\iffalse … \fi` counts too. A commented definition is ignored.
 `result.unusedFields` names the skeleton's field macros that hold text but are
-used only in comments, so nothing of them was printed. The checks cannot tell,
-because they compare against the overlay.
+never referenced outside their definitions and comments. For example,
+`\\FieldA` is a line break followed by the literal text “FieldA”. Only
+`\\\FieldA` invokes the field after the break. The pixel checks compare against
+the overlay, so they cannot detect text that never reached it.
 
 `\at{x}{y}{size}{text}` places one line with the left end of its baseline at
 (x, y). `\atbox{x}{y}{width}{size}{text}` does the same for a field of several
